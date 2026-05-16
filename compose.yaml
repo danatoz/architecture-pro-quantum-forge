@@ -1,0 +1,50 @@
+x-ollama-env: &ollama-env
+  LLM_BACKEND: ollama
+  LLM_MODEL: qwen2.5:0.5b
+  OLLAMA_HOST: http://ollama:11434
+
+x-volumes: &app-volumes
+  - ./faiss_index:/app/faiss_index
+  - ~/.cache/huggingface:/root/.cache/huggingface
+
+services:
+  rag-bot:
+    build: .
+    ports:
+      - "8000:8000"
+    environment:
+      <<: *ollama-env
+    volumes: *app-volumes
+    command: ["api", "--host", "0.0.0.0", "--port", "8000"]
+
+  rag-bot-repl:
+    build: .
+    environment:
+      <<: *ollama-env
+    volumes: *app-volumes
+    command: ["repl"]
+    stdin_open: true
+    tty: true
+
+  rag-bot-telegram:
+    build: .
+    environment:
+      <<: *ollama-env
+      TELEGRAM_TOKEN: ${TELEGRAM_TOKEN:-}
+    volumes: *app-volumes
+    command: ["telegram"]
+
+  ollama:
+    image: ollama/ollama:latest
+    ports:
+      - "11434:11434"
+    volumes:
+      - ollama_data:/root/.ollama
+    healthcheck:
+      test: ["CMD", "ollama", "--version"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  ollama_data:
