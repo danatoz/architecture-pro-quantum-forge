@@ -5,7 +5,7 @@ from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel
 import uvicorn
 
-from rag_bot import RAGBot, answer_with_llm
+from rag_bot import RAGBot, DefenseLevel, answer_with_llm
 from llm_backends import create_llm
 
 app = FastAPI(title="QuantumForge RAG Bot API")
@@ -19,11 +19,13 @@ class QueryRequest(BaseModel):
     k: int = 5
     use_few_shot: bool = True
     use_cot: bool = True
+    defense: str = "full"
 
 
 class QueryResponse(BaseModel):
     query: str
     answer: str
+    defense: str = "none"
     retrieved_docs: list
     retrieval_time: float
     generation_time: float
@@ -40,17 +42,24 @@ def startup():
 
 @app.get("/health")
 def health():
-    return {"status": "ok"}
+    return {"status": "ok", "llm_backend": os.environ.get("LLM_BACKEND", "mock")}
 
 
 @app.post("/query", response_model=QueryResponse)
 def query(req: QueryRequest):
+    try:
+        defense_level = DefenseLevel(req.defense)
+    except ValueError:
+        raise HTTPException(status_code=400, detail=f"Invalid defense level: {req.defense}. Options: none, pre_prompt, sanitize, full")
+
     result = answer_with_llm(
         bot, req.query, llm,
         k=req.k,
         use_few_shot=req.use_few_shot,
         use_cot=req.use_cot,
+        defense=defense_level,
     )
+    result.setdefault("defense", defense_level.value)
     return result
 
 
