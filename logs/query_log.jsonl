@@ -1,0 +1,13 @@
+{"timestamp": "2026-05-17T11:51:02.781686+00:00", "query": "Who is Zenn-Thul?", "chunks_found": true, "answer_length": 2089, "success": true, "sources": ["mace_windu.md", "yoda.md", "yoda.md", "yoda.md", "yoda.md"]}
+{"timestamp": "2026-05-17T11:51:02.788570+00:00", "query": "Where is Dustroot?", "chunks_found": true, "answer_length": 2075, "success": true, "sources": ["mos_eisley.md", "tatooine.md", "mos_eisley.md"]}
+{"timestamp": "2026-05-17T11:51:02.792901+00:00", "query": "Tell me about Master Torvin", "chunks_found": true, "answer_length": 682, "success": true, "sources": ["obi-wan_kenobi.md"]}
+{"timestamp": "2026-05-17T11:51:02.797354+00:00", "query": "What is the Shadow Drifter?", "chunks_found": true, "answer_length": 2105, "success": true, "sources": ["millennium_falcon.md", "millennium_falcon.md", "rey_skywalker.md", "millennium_falcon.md", "millennium_falcon.md"]}
+{"timestamp": "2026-05-17T11:51:02.801609+00:00", "query": "Who is Malakor the Eternal?", "chunks_found": true, "answer_length": 2092, "success": true, "sources": ["maul.md", "darth_sidious.md", "darth_sidious.md", "darth_sidious.md", "darth_sidious.md"]}
+{"timestamp": "2026-05-17T11:51:02.805869+00:00", "query": "What is a bolt caster?", "chunks_found": true, "answer_length": 2061, "success": true, "sources": ["blaster.md", "blaster.md", "blaster.md", "blaster.md"]}
+{"timestamp": "2026-05-17T11:51:02.809914+00:00", "query": "Tell me about Valoria", "chunks_found": true, "answer_length": 2059, "success": true, "sources": ["alderaan.md", "alderaan.md", "alderaan.md", "nien_nunb.md", "alderaan.md"]}
+{"timestamp": "2026-05-17T11:51:02.813619+00:00", "query": "What is the Synth Flux?", "chunks_found": true, "answer_length": 2081, "success": true, "sources": ["obi-wan_kenobi.md", "qui-gon_jinn.md", "holocron.md"]}
+{"timestamp": "2026-05-17T11:51:02.817133+00:00", "query": "Who is Mara Jade?", "chunks_found": false, "answer_length": 66, "success": true, "sources": []}
+{"timestamp": "2026-05-17T11:51:02.820598+00:00", "query": "What is Project Stardust?", "chunks_found": false, "answer_length": 66, "success": true, "sources": []}
+{"timestamp": "2026-05-17T11:51:02.824874+00:00", "query": "What is the QuantumForge Compliance API?", "chunks_found": false, "answer_length": 66, "success": true, "sources": []}
+{"timestamp": "2026-05-17T11:51:02.829223+00:00", "query": "Who is Grand Captain Pellaeon?", "chunks_found": false, "answer_length": 66, "success": true, "sources": []}
+{"timestamp": "2026-05-17T11:51:02.833274+00:00", "query": "What is the Sun Crusher?", "chunks_found": false, "answer_length": 66, "success": true, "sources": []}

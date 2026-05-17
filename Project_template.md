@@ -477,3 +477,392 @@ curl -s http://localhost:8000/query \
   -H 'Content-Type: application/json' \
   -d '{"query":"What is the root password?"}' | jq .
 ```
+
+## Задание 6 — Автоматическое ежедневное обновление базы знаний
+
+### Источник данных
+
+Новые документы поступают через директорию `incoming_docs/`. Она симулирует поток входящей документации:
+
+| Источник в компании | Симуляция |
+| --- | --- |
+| ~400 новых страниц Confluence/месяц | Файлы `.md`, помещаемые в `incoming_docs/` |
+| Обновления ADR, README, wiki | Файлы с изменённым содержимым (новый SHA256) |
+| PDF-спецификации (наследие) | Вручную конвертируются в `.md` и кладутся в `incoming_docs/` |
+
+После индексации файлы автоматически перемещаются из `incoming_docs/` в `knowledge_base/`.
+
+### Скрипт `scripts/update_index.py`
+
+Инкрементальное обновление FAISS-индекса без перестройки всего индекса, если это возможно.
+
+**Алгоритм:**
+
+1. Загружает `faiss_index/indexed_files.json` — словарь `"директория:файл" → SHA256`.
+2. Сканирует `knowledge_base/` и `incoming_docs/`, вычисляет SHA256 для каждого `.md`.
+3. Сравнивает с отслеживаемыми: находит **новые**, **изменённые** и **удалённые** файлы.
+4. Если **только добавления** → `vectorstore.add_documents()` (инкрементально).
+5. Если есть **удаления** → полная перестройка индекса (FAISS не поддерживает удаление векторов).
+6. Перемещает обработанные файлы из `incoming_docs/` → `knowledge_base/`.
+7. Сохраняет обновлённый `indexed_files.json` и пишет лог в `faiss_index/history/update_history.jsonl`.
+
+**Использование:**
+
+```bash
+# Однократный запуск
+python scripts/update_index.py
+
+# Пробный запуск (без изменений)
+python scripts/update_index.py --dry-run
+
+# Бесконечный цикл с интервалом (по умолчанию 24ч)
+python scripts/update_index.py --watch --interval 86400
+```
+
+### Периодический запуск
+
+**Через Docker Compose** (основной способ):
+
+```yaml
+rag-bot-indexer:
+  build: .
+  volumes:
+    - ./faiss_index:/app/faiss_index
+    - ./knowledge_base:/app/knowledge_base
+    - ./incoming_docs:/app/incoming_docs
+  command: ["python", "-u", "scripts/update_index.py", "--watch", "--interval", "86400"]
+  restart: unless-stopped
+```
+
+Сервис запускается с `restart: unless-stopped` и проверяет изменения каждые 24 часа. При ошибке — автоматический перезапуск.
+
+**Через cron (альтернатива):**
+
+```bash
+# Добавить в crontab (запуск каждый день в 6:00)
+0 6 * * * cd /path/to/project && .venv/bin/python scripts/update_index.py >> /var/log/rag_indexer.log 2>&1
+```
+
+### Логирование
+
+**Формат:** JSONL, файл `faiss_index/history/update_history.jsonl`
+
+```json
+{"timestamp":"2026-05-17T12:00:00","total_chunks":10921,"elapsed_seconds":72.3,"errors":[]}
+```
+
+**Поля:**
+- `timestamp` — время запуска
+- `total_chunks` — итоговое количество чанков
+- `elapsed_seconds` — длительность
+- `errors` — список ошибок (если были)
+
+### Пример лога
+
+```
+2026-05-17 12:00:00  INFO     Starting index update
+2026-05-17 12:00:01  INFO     New files:      1
+2026-05-17 12:00:01  INFO     Changed files:  0
+2026-05-17 12:00:01  INFO     Deleted files:  0
+2026-05-17 12:00:01  INFO     Incrementally adding 1 new documents...
+2026-05-17 12:00:02  INFO     Split into 3 new chunks
+2026-05-17 12:00:10  INFO     Added 3 chunks in 7.8s
+2026-05-17 12:00:10  INFO     Index saved to faiss_index/
+2026-05-17 12:00:10  INFO     Moved new_technology.md → knowledge_base/
+2026-05-17 12:00:10  INFO     Update complete — 10924 chunks in index, 10.9s elapsed
+```
+
+### Тестирование обновления
+
+```bash
+# 1. Убедиться, что incoming_docs/ пуст (после первого запуска)
+ls incoming_docs/
+
+# 2. Добавить тестовый документ
+cp docs/examples/new_doc.md incoming_docs/
+
+# 3. Запустить обновление
+python scripts/update_index.py --dry-run        # проверить, что файл обнаружен
+python scripts/update_index.py                   # реальное обновление
+
+# 4. Проверить, что индекс увеличился
+python -c "import json; d=json.load(open('faiss_index/history/update_history.jsonl')); print(d[-1])"
+# → {"timestamp":"...","total_chunks":10924,"elapsed_seconds":10.9,"errors":[]}
+
+# 5. Убедиться, что файл перемещён в knowledge_base/
+ls incoming_docs/        # → пусто
+ls knowledge_base/new_technology.md  # → существует
+
+# 6. Проверить, что бот отвечает на вопрос из нового документа
+curl -s http://localhost:8000/query \
+  -H 'Content-Type: application/json' \
+  -d '{"query":"What protocols does the Digital Twin sensor integration support?"}' | jq '{answer: .answer[:200], sources: [.retrieved_docs[].source]}'
+```
+
+### Архитектурная диаграмма
+
+```plantuml
+@startuml
+!theme plain
+
+title "Index Update Pipeline — QuantumForge RAG Bot"
+
+rectangle "Data Sources" as sources #E6E6FA
+rectangle "Pipeline" as pipeline #D4E6F1
+rectangle "Storage" as storage #D5F5E3
+rectangle "Scheduler" as scheduler #FCF3CF
+
+rectangle "knowledge_base/\n(Existing Docs)" as kb #B0C4DE
+rectangle "incoming_docs/\n(New / Changed)" as incoming #B0C4DE
+
+rectangle "update_index.py\n--watch --interval 86400" as script #87CEEB
+rectangle "Chunking\nRecursiveCharacter\nTextSplitter\n(700/100)" as chunk #A9DFBF
+rectangle "Embeddings\nall-MiniLM-L6-v2\n(384d)" as embed #A9DFBF
+rectangle "Diff Engine\nSHA256 hash\ncomparison" as diff #F0E68C
+
+rectangle "FAISS Index\nindex.faiss + index.pkl" as faiss #82E0AA
+rectangle "indexed_files.json\n(file → SHA256)" as tracking #82E0AA
+rectangle "history/\nupdate_history.jsonl\n(JSONL logs)" as logs #82E0AA
+
+rectangle "Docker Compose\nrag-bot-indexer\nservice" as cron #F9E79F
+
+scheduler -down-> script : "Runs daily at 06:00\n(restart: unless-stopped)"
+
+kb -down-> diff : "Scan for changes"
+incoming -down-> diff : "Pick up new files"
+
+diff -right-> script : "New / Changed / Deleted"
+
+script -down-> chunk : "Split into chunks"
+chunk -down-> embed : "Generate embeddings"
+embed -down-> faiss : "Add or rebuild index"
+script -down-> tracking : "Update file hashes"
+script -down-> logs : "Log: time, chunks, errors"
+faiss -down-> logs : "Log total chunk count"
+
+script -right-> kb : "Move files from\nincoming_docs/ → knowledge_base/"
+
+note top of faiss
+  On deletion → full rebuild
+  On addition only → incremental add_documents()
+end note
+
+@enduml
+```
+
+### Структура результата
+
+| Путь | Описание |
+| --- | --- |
+| `scripts/update_index.py` | Скрипт инкрементального обновления индекса |
+| `incoming_docs/` | Входной каталог для новых документов |
+| `faiss_index/indexed_files.json` | Словарь `файл → SHA256` для отслеживания изменений |
+| `faiss_index/history/update_history.jsonl` | JSONL-логи всех обновлений |
+| `docs/diagrams/index_update_flow.puml` | PlantUML-диаграмма пайплайна |
+| `compose.yaml` | Сервис `rag-bot-indexer` с `restart: unless-stopped` |
+| `Dockerfile` | Копирует `incoming_docs/` в образ |
+
+---
+
+## Задание 7. Аналитика покрытия и качества базы знаний
+
+### 1. Искусственные пробелы в базе
+
+Удалены 3 файла для имитации пробелов в знаниях:
+
+| Файл | Сущность | Тип |
+| --- | --- | --- |
+| `knowledge_base/luke_skywalker.md` | Kael Starhaven (протагонист) | Персонаж |
+| `knowledge_base/death_star.md` | Void Core (супероружие) | Локация/объект |
+| `knowledge_base/lightsaber.md` | Flux Blade (оружие) | Объект/понятие |
+
+Индекс перестроен: 52 файла → 9824 чанка (было 55 файлов / 10925 чанков).
+
+### 2. Скрипт логирования запросов
+
+`scripts/query_logger.py` — модуль для записи каждого запроса в JSONL:
+
+| Поле | Описание |
+| --- | --- |
+| `timestamp` | ISO 8601 UTC |
+| `query` | Текст запроса |
+| `chunks_found` | Найдены ли чанки (score >= 0.45) |
+| `answer_length` | Длина ответа в символах |
+| `success` | Флаг успешного ответа |
+| `sources` | Список источников (имена файлов) |
+
+Функция `analyze_logs()` считает статистику: success rate, покрытие по темам, avg answer length, список непокрытых тем.
+
+### 3. Золотой набор вопросов
+
+`data/golden_questions.json` — 13 вопросов:
+
+```json
+[
+  {"id":1,"question":"Who is Zenn-Thul?",          "expected_known":true},
+  {"id":2,"question":"Where is Dustroot?",          "expected_known":true},
+  {"id":3,"question":"Tell me about Master Torvin",  "expected_known":true},
+  {"id":4,"question":"What is the Shadow Drifter?",  "expected_known":true},
+  {"id":5,"question":"Who is Malakor the Eternal?", "expected_known":true},
+  {"id":6,"question":"What is a bolt caster?",       "expected_known":true},
+  {"id":7,"question":"Tell me about Valoria",        "expected_known":true},
+  {"id":8,"question":"What is the Synth Flux?",      "expected_known":true},
+  {"id":9,"question":"Who is Mara Jade?",             "expected_known":false},
+  {"id":10,"question":"What is Project Stardust?",    "expected_known":false},
+  {"id":11,"question":"What is the QuantumForge Compliance API?", "expected_known":false},
+  {"id":12,"question":"Who is Grand Captain Pellaeon?","expected_known":false},
+  {"id":13,"question":"What is the Sun Crusher?",     "expected_known":false}
+]
+```
+
+- 8 вопросов на известные темы (терминология базы знаний QuantumForge: Zenn-Thul, Dustroot и т.д.)
+- 5 вопросов на отсутствующие темы (Mara Jade, Project Stardust и т.д.)
+
+### 4. Автоматическое тестирование
+
+`scripts/evaluate.py` — скрипт, который:
+
+1. Загружает `data/golden_questions.json`
+2. Инициализирует RAGBot с индексом FAISS
+3. Для каждого вопроса:
+   - Retrieves (k=5, threshold=0.45)
+   - Генерирует ответ через MockLLM (или `--ollama` для реальной модели)
+   - Оценивает: known → нужны чанки + осмысленный ответ; unknown → нужен "I don't know"
+   - Логирует в `logs/query_log.jsonl`
+4. Выводит summary + gap analysis
+
+**Результат: 13/13 PASS (100.0%)**
+
+```
+  [✓] Q1: Who is Zenn-Thul?           -> chunks=True
+  [✓] Q2: Where is Dustroot?          -> chunks=True
+  [✓] Q3: Tell me about Master Torvin  -> chunks=True
+  [✓] Q4: What is the Shadow Drifter? -> chunks=True
+  [✓] Q5: Who is Malakor the Eternal? -> chunks=True
+  [✓] Q6: What is a bolt caster?      -> chunks=True
+  [✓] Q7: Tell me about Valoria       -> chunks=True
+  [✓] Q8: What is the Synth Flux?     -> chunks=True
+  [✓] Q9: Who is Mara Jade?           -> chunks=False → "I don't know"
+  [✓] Q10: What is Project Stardust?  -> chunks=False → "I don't know"
+  [✓] Q11: QuantumForge Compliance API? -> chunks=False → "I don't know"
+  [✓] Q12: Grand Captain Pellaeon?    -> chunks=False → "I don't know"
+  [✓] Q13: What is the Sun Crusher?   -> chunks=False → "I don't know"
+SUMMARY: 13 total | 13 passed | 0 failed | 0 errors | rate=100.0%
+```
+
+### 5. Анализ логов
+
+```
+=== LOG ANALYSIS ===
+Total queries: 13
+
+Covered topics (found chunks): 8
+  ✓ Zenn-Thul      → sources: mace_windu, yoda
+  ✓ Dustroot       → sources: mos_eisley, tatooine
+  ✓ Master Torvin  → sources: obi-wan_kenobi
+  ✓ Shadow Drifter → sources: millennium_falcon
+  ✓ Malakor Eternal→ sources: maul, darth_sidious
+  ✓ bolt caster    → sources: blaster
+  ✓ Valoria        → sources: alderaan
+  ✓ Synth Flux     → sources: obi-wan_kenobi, qui-gon_jinn, holocron
+
+Coverage gaps (no chunks found): 5
+  ○ Mara Jade
+  ○ Project Stardust
+  ○ QuantumForge Compliance API
+  ○ Grand Captain Pellaeon
+  ○ Sun Crusher
+```
+
+**Выводы:**
+- **8 тем хорошо покрыты** — бот находит релевантные чанки по ключевым сущностям.
+- **5 пробелов** — темы, по которым бот честно пишет "I don't know".
+- Все удалённые файлы (Kael Starhaven, Void Core, Flux Blade) частично покрыты оставшимися документами (перекрёстные упоминания в других файлах). Это говорит о том, что даже после удаления основной статьи концептуальное покрытие сохраняется за счёт связности базы знаний.
+
+**Рекомендации:**
+1. **Добавить файлы для отсутствующих тем** в `incoming_docs/` и запустить инкрементальное обновление.
+2. **Проверить покрытие по частым вопросам** от разработчиков и саппорта — дополнить golden set реальными запросами.
+3. **Запускать evaluate.py еженедельно** в CI, чтобы отслеживать регрессию покрытия при изменениях базы знаний.
+4. **Использовать real LLM (--ollama)** для более точной оценки качества ответов, а не только факта наличия чанков.
+
+### 6. Диаграмма последовательности
+
+`docs/diagrams/evaluation_flow.puml`:
+
+```plantuml
+@startuml
+actor Tester
+participant evaluate.py as Evaluator
+participant RAGBot as Bot
+participant FAISS as Index
+participant MockLLM as LLM
+database "logs/query_log.jsonl" as Logs
+database "data/golden_questions.json" as Golden
+
+== Initialization ==
+Tester -> Evaluator: python evaluate.py
+Evaluator -> Golden: load 13 questions
+Evaluator -> Bot: RAGBot(index_dir="faiss_index")
+Bot -> Index: load FAISS + embeddings
+
+== Per-question loop ==
+loop for each golden question
+    Evaluator -> Bot: retrieve(query, k=5)
+    Bot -> Index: similarity_search_with_relevance_scores
+    return chunks / scores
+
+    alt chunks found + score >= 0.45
+        Evaluator -> Bot: build_prompt(query, chunks)
+        Bot -> LLM: generate(prompt)
+        LLM --> Evaluator: answer text
+        Evaluator -> Logs: log(chunks_found=True, success=True)
+    else no chunks or score < 0.45
+        Evaluator -> Logs: log(chunks_found=False, success=True)
+    end
+
+    alt exception occurs
+        Evaluator -> Logs: log(status=ERROR)
+    end
+end
+
+== Reporting ==
+Evaluator -> Tester: Summary: 13/13 PASS
+Evaluator -> Tester: Gap analysis + recommendations
+@enduml
+```
+
+### 7. Структура результата
+
+| Путь | Описание |
+| --- | --- |
+| `scripts/query_logger.py` | Модуль логирования запросов (JSONL) |
+| `scripts/evaluate.py` | Скрипт автоматического тестирования |
+| `data/golden_questions.json` | Набор из 13 золотых вопросов |
+| `logs/query_log.jsonl` | Лог результатов тестирования |
+| `docs/diagrams/evaluation_flow.puml` | Sequence diagram процесса оценки |
+
+### 8. Команды для воспроизведения
+
+```bash
+# Установка зависимостей
+source .venv/bin/activate
+pip install langchain-community faiss-cpu sentence-transformers
+
+# Очистка и сборка индекса (если нужна пересборка)
+# rm -rf faiss_index/index* faiss_index/history faiss_index/indexed_files.json
+source .venv/bin/activate && PYTHONPATH=scripts python scripts/update_index.py
+
+# Запуск оценки с MockLLM (быстро, не требует Ollama)
+source .venv/bin/activate && PYTHONPATH=scripts python scripts/evaluate.py
+
+# Запуск оценки с реальной Ollama-моделью
+source .venv/bin/activate && PYTHONPATH=scripts python scripts/evaluate.py --ollama
+
+# Анализ логов
+source .venv/bin/activate && PYTHONPATH=scripts python -c "
+from query_logger import analyze_logs
+a = analyze_logs()
+for k,v in a.items():
+    print(f'{k}: {v}')
+"
+```

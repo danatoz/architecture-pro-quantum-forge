@@ -2,9 +2,13 @@ x-ollama-env: &ollama-env
   LLM_BACKEND: ollama
   LLM_MODEL: qwen2.5:0.5b
   OLLAMA_HOST: http://ollama:11434
+  HF_HUB_OFFLINE: "1"
+  TRANSFORMERS_OFFLINE: "1"
 
 x-volumes: &app-volumes
   - ./faiss_index:/app/faiss_index
+  - ./knowledge_base:/app/knowledge_base
+  - ./incoming_docs:/app/incoming_docs
   - ~/.cache/huggingface:/root/.cache/huggingface
 
 services:
@@ -33,6 +37,18 @@ services:
       TELEGRAM_TOKEN: ${TELEGRAM_TOKEN:-}
     volumes: *app-volumes
     command: ["telegram"]
+
+  rag-bot-indexer:
+    build: .
+    entrypoint: python
+    volumes:
+      - ./faiss_index:/app/faiss_index
+      - ./knowledge_base:/app/knowledge_base
+      - ./incoming_docs:/app/incoming_docs
+    environment:
+      LLM_BACKEND: mock
+    command: ["-u", "scripts/update_index.py", "--watch", "--interval", "86400"]
+    restart: unless-stopped
 
   ollama:
     image: ollama/ollama:latest

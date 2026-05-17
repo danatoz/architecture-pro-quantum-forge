@@ -91,13 +91,16 @@ class HuggingFaceLLM:
 class OllamaLLM:
     def __init__(self, model_name: str = "qwen2.5:0.5b"):
         self.model_name = model_name
+        self._client = None
         print(f"  LLM backend: Ollama ({model_name})")
-        import ollama
 
-        self.client = ollama.Client()
+    def _get_client(self):
+        if self._client is None:
+            import ollama
+            self._client = ollama.Client()
+        return self._client
 
     def __call__(self, prompt: str) -> str:
-        import ollama
-
-        resp = self.client.generate(model=self.model_name, prompt=prompt)
+        client = self._get_client()
+        resp = client.generate(model=self.model_name, prompt=prompt)
         return resp["response"]

@@ -17,6 +17,7 @@ RUN pip install --no-cache-dir \
     "python-telegram-bot[job-queue]"
 
 COPY knowledge_base/ knowledge_base/
+COPY incoming_docs/ incoming_docs/
 COPY faiss_index/ faiss_index/
 COPY scripts/ scripts/
 
