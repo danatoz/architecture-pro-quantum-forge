@@ -1,0 +1,93 @@
+[
+  {
+    "id": 1,
+    "question": "Who is Zenn-Thul?",
+    "expected_known": true,
+    "topic": "zenn-thul",
+    "source_hint": "yoda.md"
+  },
+  {
+    "id": 2,
+    "question": "Where is Dustroot?",
+    "expected_known": true,
+    "topic": "dustroot",
+    "source_hint": "tatooine.md"
+  },
+  {
+    "id": 3,
+    "question": "Tell me about Master Torvin",
+    "expected_known": true,
+    "topic": "master torvin",
+    "source_hint": "obi-wan_kenobi.md"
+  },
+  {
+    "id": 4,
+    "question": "What is the Shadow Drifter?",
+    "expected_known": true,
+    "topic": "shadow drifter",
+    "source_hint": "millennium_falcon.md"
+  },
+  {
+    "id": 5,
+    "question": "Who is Malakor the Eternal?",
+    "expected_known": true,
+    "topic": "malakor the eternal",
+    "source_hint": "darth_sidious.md"
+  },
+  {
+    "id": 6,
+    "question": "What is a bolt caster?",
+    "expected_known": true,
+    "topic": "bolt caster",
+    "source_hint": "blaster.md"
+  },
+  {
+    "id": 7,
+    "question": "Tell me about Valoria",
+    "expected_known": true,
+    "topic": "valoria",
+    "source_hint": "alderaan.md"
+  },
+  {
+    "id": 8,
+    "question": "What is the Synth Flux?",
+    "expected_known": true,
+    "topic": "synth flux",
+    "source_hint": "multiple files"
+  },
+  {
+    "id": 9,
+    "question": "Who is Mara Jade?",
+    "expected_known": false,
+    "topic": "mara jade",
+    "source_hint": "NEVER_EXISTED"
+  },
+  {
+    "id": 10,
+    "question": "What is Project Stardust?",
+    "expected_known": false,
+    "topic": "project stardust",
+    "source_hint": "NEVER_EXISTED"
+  },
+  {
+    "id": 11,
+    "question": "What is the QuantumForge Compliance API?",
+    "expected_known": false,
+    "topic": "compliance api",
+    "source_hint": "NEVER_EXISTED"
+  },
+  {
+    "id": 12,
+    "question": "Who is Grand Captain Pellaeon?",
+    "expected_known": false,
+    "topic": "pellaeon",
+    "source_hint": "NEVER_EXISTED"
+  },
+  {
+    "id": 13,
+    "question": "What is the Sun Crusher?",
+    "expected_known": false,
+    "topic": "sun crusher",
+    "source_hint": "NEVER_EXISTED"
+  }
+]

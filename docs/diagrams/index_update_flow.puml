@@ -1,0 +1,46 @@
+@startuml
+!theme plain
+
+title "Index Update Pipeline — QuantumForge RAG Bot"
+
+rectangle "Data Sources" as sources #E6E6FA
+rectangle "Pipeline" as pipeline #D4E6F1
+rectangle "Storage" as storage #D5F5E3
+rectangle "Scheduler" as scheduler #FCF3CF
+
+rectangle "knowledge_base/\n(Existing Docs)" as kb #B0C4DE
+rectangle "incoming_docs/\n(New / Changed)" as incoming #B0C4DE
+
+rectangle "update_index.py\n--watch --interval 86400" as script #87CEEB
+rectangle "Chunking\nRecursiveCharacter\nTextSplitter\n(700/100)" as chunk #A9DFBF
+rectangle "Embeddings\nall-MiniLM-L6-v2\n(384d)" as embed #A9DFBF
+rectangle "Diff Engine\nSHA256 hash\ncomparison" as diff #F0E68C
+
+rectangle "FAISS Index\nindex.faiss + index.pkl" as faiss #82E0AA
+rectangle "indexed_files.json\n(file → SHA256)" as tracking #82E0AA
+rectangle "history/\nupdate_history.jsonl\n(JSONL logs)" as logs #82E0AA
+
+rectangle "Docker Compose\nrag-bot-indexer\nservice" as cron #F9E79F
+
+scheduler -down-> script : "Runs daily at 06:00\n(restart: unless-stopped)"
+
+kb -down-> diff : "Scan for changes"
+incoming -down-> diff : "Pick up new files"
+
+diff -right-> script : "New / Changed / Deleted"
+
+script -down-> chunk : "Split into chunks"
+chunk -down-> embed : "Generate embeddings"
+embed -down-> faiss : "Add or rebuild index"
+script -down-> tracking : "Update file hashes"
+script -down-> logs : "Log: time, chunks, errors"
+faiss -down-> logs : "Log total chunk count"
+
+script -right-> kb : "Move files from\nincoming_docs/ → knowledge_base/"
+
+note top of faiss
+  On deletion → full rebuild
+  On addition only → incremental add_documents()
+end note
+
+@enduml

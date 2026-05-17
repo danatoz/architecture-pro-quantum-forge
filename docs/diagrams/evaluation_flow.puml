@@ -1,0 +1,53 @@
+@startuml evaluation_flow
+title Evaluation Flow — Golden Question Testing
+
+actor Tester as Tester
+participant evaluate.py as Evaluator
+participant RAGBot as Bot
+participant FAISS as Index
+participant MockLLM as LLM
+database "logs/query_log.jsonl" as Logs
+database "data/golden_questions.json" as Golden
+
+== Initialization ==
+Tester -> Evaluator: python evaluate.py
+Evaluator -> Golden: load 13 questions
+Evaluator -> Bot: RAGBot(index_dir="faiss_index")
+Bot -> Index: load FAISS + embeddings
+note right: 52 files, 9824 chunks
+
+== Per-question loop ==
+loop for each golden question
+    Evaluator -> Bot: retrieve(query, k=5)
+    Bot -> Index: similarity_search_with_relevance_scores
+    return chunks / scores
+
+    alt chunks found + score >= 0.45
+        Evaluator -> Bot: build_prompt(query, chunks)
+        Bot -> LLM: generate(prompt)
+        LLM --> Evaluator: answer text
+        Evaluator -> Logs: log(chunks_found=True, success=True)
+        note right: Known topic → PASS
+    else no chunks or score < 0.45
+        Evaluator -> Logs: log(chunks_found=False, success=True)
+        note right: Gap topic → PASS (I don't know)
+    end
+
+    alt exception occurs
+        Evaluator -> Logs: log(status=ERROR)
+        note right: System failure → FAIL
+    end
+end
+
+== Reporting ==
+Evaluator -> Tester: Summary: 13/13 PASS
+Evaluator -> Tester: Gap analysis + recommendations
+
+== Failure scenarios ==
+note over Bot, Index: Potential failure points:
+note over Bot:  - Empty index (no files indexed)
+note over Bot:  - Corrupted FAISS file
+note over LLM: - LLM unavailable (Ollama down)
+note over Logs: - Log file unwritable
+
+@enduml
